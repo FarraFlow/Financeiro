@@ -1780,6 +1780,18 @@ function canais(p) {
 /* blocos cujos niveis detalhados sempre aparecem, mesmo zerados */
 const BLOCOS_SEMPRE_DETALHADOS = ['RECEITA COM VENDAS', 'RECEITA LOGISTICA', 'RECEITA LOGÍSTICA'];
 
+/* valor de uma linha de nivel 3 em cada agregado (mes, trimestre, total...).
+   Essas linhas nao existem no historico, entao vem do detalhe do pipeline;
+   periodo sem detalhe (antes de mai/26) devolve null. */
+function leitorNivel3(aggs) {
+  const mapa = new Map(aggs.map(a => [a, nivel3De(a.comps)]));
+  return (agg, x) => {
+    const [n1, n2, n] = x.cam3, d = mapa.get(agg);
+    const v = d && d[n1] && d[n1][n2] ? d[n1][n2][n] : undefined;
+    return v === undefined ? null : v;
+  };
+}
+
 function linhasDRE(agg, n3, ocultos) {
   const oc = ocultos instanceof Set ? ocultos : new Set(ocultos || []);
   const L = []; let b0 = null, pai1 = null, valPai1 = null, rotPai1 = null;
@@ -1822,7 +1834,7 @@ function linhasDRE(agg, n3, ocultos) {
     // nível 3
     if (l.nivel === 2 && temF && abertos[idF]) {
       Object.entries(n3[rotPai1][l.rot]).sort((a, b) => b[1] - a[1]).forEach(([n, vv]) =>
-        L.push({ cls: 'n3', temF: false, rot: n, cam: null, l, pct: false,
+        L.push({ cls: 'n3', temF: false, rot: n, cam: null, cam3: [rotPai1, l.rot, n], l, pct: false,
           val: l.sinal === '-' ? -Math.abs(vv) : Math.abs(vv), av: null, nivel: 3 }));
     }
   });
@@ -1842,8 +1854,10 @@ function exportarDRECsv(cols, ocultos) {
 
   const num = v => (v === null || v === undefined) ? '' : String(v).replace('.', ',');
   const txt = s => `"${String(s == null ? '' : s).replace(/"/g, '""')}"`;
+  const val3 = leitorNivel3([...aggs, aggTot]);
   const valDe = (agg, x) => {
-    if (!x.cam) return x.val ?? null;         // nivel 3 nao tem caminho: usa o valor ja calculado
+    if (x.cam3) return val3(agg, x);          // nivel 3: valor do proprio periodo da coluna
+    if (!x.cam) return x.val ?? null;
     const v = agg.vc(x.cam);
     if (v === null || v === undefined) return null;
     return x.pct ? v : (x.f ? x.f(v) : v);
@@ -1891,7 +1905,8 @@ function tabelaDRE(cols, ocultos) {
     const v = agg.vc(x.cam);
     return (b && v !== null) ? (x.f ? x.f(v) : v) / b : null;
   };
-  const cel = (agg, x) => { const v = x.cam ? agg.vc(x.cam) : null;
+  const val3 = leitorNivel3([...aggs, aggTot]);
+  const cel = (agg, x) => { const v = x.cam3 ? val3(agg, x) : x.cam ? agg.vc(x.cam) : null;
     return v === null || v === undefined ? '—' : (x.pct ? P(v) : M(x.f ? x.f(v) : v)); };
   /* valores negativos (resultado, margem, resultado financeiro em prejuízo) saltam em vermelho */
   const celNeg = (agg, x) => { const v = x.cam ? agg.vc(x.cam) : null;
